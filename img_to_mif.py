@@ -2,61 +2,83 @@ from PIL import Image
 import sys
 import os
 
-def convert_to_mif(img_path, output_path, width=16, height=16):
-    """
-    Convierte una imagen a un archivo .mif para Quartus.
-    Formato: 4 bits por píxel [A, R, G, B]
-    A = Bit de presencia (1 = Dibujar, 0 = Transparente)
-    """
-    try:
-        if not os.path.exists(img_path):
-            print(f"Error: No se encuentra la imagen {img_path}")
-            return
+def convert_fondo_to_mif(img_path, mif_path, vhd_path, target_w=640, target_h=480):
+    img = Image.open(img_path).convert('RGBA')
+    iw, ih = img.size
 
-        # Abrir y convertir a RGBA para manejar transparencia
-        img = Image.open(img_path).convert('RGBA')
-        
-        # Redimensionar al tamaño del sprite
-        img = img.resize((width, height), Image.Resampling.LANCZOS)
-        
-        with open(output_path, 'w') as f:
-            f.write(f"-- Generado por Antigravity para el proyecto Futbolito\n")
-            f.write(f"WIDTH=4;\n")
-            f.write(f"DEPTH={width*height};\n")
-            f.write(f"ADDRESS_RADIX=DEC;\n")
-            f.write(f"DATA_RADIX=BIN;\n\n")
-            f.write("CONTENT BEGIN\n")
-            
-            for y in range(height):
-                for x in range(width):
-                    r, g, b, a = img.getpixel((x, y))
-                    
-                    # Umbral para convertir a 1 bit por canal
-                    br = 1 if r > 127 else 0
-                    bg = 1 if g > 127 else 0
-                    bb = 1 if b > 127 else 0
-                    
-                    # El cuarto bit indica si el píxel es visible (no es transparente)
-                    active = 1 if a > 128 else 0
-                    
-                    # Formato [Active][Red][Green][Blue]
-                    val = f"{active}{br}{bg}{bb}"
-                    addr = y * width + x
-                    f.write(f"    {addr} : {val};\n")
-                    
-            f.write("END;\n")
-        
-        print(f"Éxito: Archivo {output_path} creado correctamente.")
-        print(f"Píxeles procesados: {width}x{height}")
+    target_ratio = target_w / target_h
+    img_ratio = iw / ih
 
-    except Exception as e:
-        print(f"Error durante la conversión: {str(e)}")
+    if img_ratio > target_ratio:
+        crop_h = ih
+        crop_w = int(ih * target_ratio)
+    else:
+        crop_w = iw
+        crop_h = int(iw / target_ratio)
+
+    left = (iw - crop_w) // 2
+    top = (ih - crop_h) // 2
+    cropped = img.crop((left, top, left + crop_w, top + crop_h))
+    resized = cropped.resize((target_w, target_h), Image.Resampling.LANCZOS)
+
+    depth = target_w * target_h
+    width = 4
+
+    with open(mif_path, 'w') as f:
+        f.write(f"WIDTH={width};\n")
+        f.write(f"DEPTH={depth};\n\n")
+        f.write("ADDRESS_RADIX=UNS;\n")
+        f.write("DATA_RADIX=BIN;\n\n")
+        f.write("CONTENT BEGIN\n")
+
+        for y in range(target_h):
+            addr_start = y * target_w
+            for x in range(target_w):
+                r, g, b, a = resized.getpixel((x, y))
+                br = 1 if r > 127 else 0
+                bg = 1 if g > 127 else 0
+                bb = 1 if b > 127 else 0
+                ba = 1 if a > 128 else 0
+                nibble = f"{ba}{br}{bg}{bb}"
+                addr = addr_start + x
+                f.write(f"{addr} : {nibble};\n")
+
+        f.write("END;\n")
+
+    with open(vhd_path, 'w') as f:
+        f.write("library ieee;\n")
+        f.write("use ieee.std_logic_1164.all;\n")
+        f.write("use ieee.numeric_std.all;\n")
+        f.write("library lpm;\n")
+        f.write("use lpm.lpm_components.all;\n\n")
+        f.write("entity fondo_rom is\n")
+        f.write("    port (\n")
+        f.write("        address : in std_logic_vector(18 downto 0);\n")
+        f.write("        clock   : in std_logic;\n")
+        f.write("        q       : out std_logic_vector(3 downto 0)\n")
+        f.write("    );\n")
+        f.write("end fondo_rom;\n\n")
+        f.write("architecture arch of fondo_rom is\n")
+        f.write("begin\n")
+        f.write("    rom_inst : lpm_rom\n")
+        f.write("        generic map (\n")
+        f.write("            lpm_widthad => 19,\n")
+        f.write("            lpm_numwords => 307200,\n")
+        f.write("            lpm_outdata => \"REGISTERED\",\n")
+        f.write("            lpm_address_control => \"REGISTERED\",\n")
+        f.write("            lpm_file => \"fondo_rom.mif\",\n")
+        f.write("            lpm_width => 4\n")
+        f.write("        )\n")
+        f.write("        port map (\n")
+        f.write("            inclock => clock,\n")
+        f.write("            address => address,\n")
+        f.write("            q => q\n")
+        f.write("        );\n")
+        f.write("end arch;\n")
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Uso: python img_to_mif.py <imagen> [archivo_salida]")
-        print("Ejemplo: python img_to_mif.py balon.png ball_sprite.mif")
-    else:
-        input_img = sys.argv[1]
-        output_mif = sys.argv[2] if len(sys.argv) > 2 else "ball_sprite.mif"
-        convert_to_mif(input_img, output_mif)
+    input_img = sys.argv[1] if len(sys.argv) > 1 else 'futbol_fondo.png'
+    mif_output = "fondo_rom.mif"
+    vhd_output = "fondo_rom.vhd"
+    convert_fondo_to_mif(input_img, mif_output, vhd_output)
+    print(f"OK: {mif_output} and {vhd_output} created from {input_img}")

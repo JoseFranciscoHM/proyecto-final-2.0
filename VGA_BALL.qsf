@@ -114,6 +114,7 @@ set_global_assignment -name VHDL_FILE background_music.vhd
 set_global_assignment -name VHDL_FILE arcade_audio.vhd
 set_global_assignment -name VHDL_FILE dfplayer_ctrl.vhd
 set_global_assignment -name VHDL_FILE VGA_BALL_TOP.vhd
+set_global_assignment -name VHDL_FILE fondo_rom.vhd
 set_global_assignment -name VHDL_FILE anim_ball_rom.vhd
 set_global_assignment -name VHDL_FILE anim_player_rom.vhd
 set_global_assignment -name VHDL_FILE video_PLL.vhd

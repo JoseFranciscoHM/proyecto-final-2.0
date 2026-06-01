@@ -54,6 +54,9 @@ ARCHITECTURE arch OF ball IS
     SIGNAL cha:STD_LOGIC_VECTOR(5 DOWNTO 0);
     SIGNAL chr,chc:STD_LOGIC_VECTOR(2 DOWNTO 0);
     SIGNAL cho:STD_LOGIC;
+    -- Background ROM
+    SIGNAL bg_addr:STD_LOGIC_VECTOR(18 DOWNTO 0);
+    SIGNAL bg_q:STD_LOGIC_VECTOR(3 DOWNTO 0);
     -- Audio
     SIGNAL preq:STD_LOGIC:='0';
     SIGNAL acmd:STD_LOGIC_VECTOR(7 DOWNTO 0):=x"03";
@@ -75,6 +78,8 @@ BEGIN
     bl:ENTITY work.anim_ball_rom   PORT MAP(address=>bra, clock=>clk,q=>brq);
     cr:ENTITY work.Char_ROM        PORT MAP(clock=>clk,character_address=>cha,font_row=>chr,font_col=>chc,rom_mux_output=>cho);
     df:ENTITY work.dfplayer_ctrl   PORT MAP(clk=>clk,reset_n=>not reset,play_req=>preq,cmd=>acmd,param_h=>aph,param_l=>apl,uart_tx=>uart_tx);
+    bg:ENTITY work.fondo_rom       PORT MAP(address=>bg_addr,clock=>clk,q=>bg_q);
+    bg_addr<=std_logic_vector(to_unsigned(to_integer(unsigned(pixel_row))*640+to_integer(unsigned(pixel_column)),19));
 
     -- Animation counter (vert_sync = ~60Hz)
     PROCESS(vert_sync) BEGIN
@@ -187,12 +192,12 @@ BEGIN
             pral<=std_logic_vector(pfrm)&std_logic_vector(to_unsigned(py*32+px,10));
         END IF;
 
-        -- Right players ROM
+        -- Right players ROM (mirrored horizontal)
         IF x>=RGX AND x<RGX+PS AND y>=rgy AND y<rgy+PS THEN
-            py:=y-rgy; px:=x-RGX;
+            py:=y-rgy; px:=31-(x-RGX);
             prar<=std_logic_vector(pfrm)&std_logic_vector(to_unsigned(py*32+px,10));
         ELSIF x>=RDX AND x<RDX+PS AND y>=rdy AND y<rdy+PS THEN
-            py:=y-rdy; px:=x-RDX;
+            py:=y-rdy; px:=31-(x-RDX);
             prar<=std_logic_vector(pfrm)&std_logic_vector(to_unsigned(py*32+px,10));
         END IF;
 
@@ -232,15 +237,15 @@ BEGIN
     END PROCESS;
 
     -- Color multiplexer
-    PROCESS(pixel_column,pixel_row,bx,by,lgy,rgy,ldy,rdy,prql,prqr,brq,cho,pf)
+    PROCESS(pixel_column,pixel_row,bx,by,lgy,rgy,ldy,rdy,prql,prqr,brq,cho,pf,bg_q)
         VARIABLE x,y:INTEGER;
         VARIABLE rgb:STD_LOGIC_VECTOR(2 DOWNTO 0);
     BEGIN
         x:=to_integer(unsigned(pixel_column));
         y:=to_integer(unsigned(pixel_row));
 
-        -- Green field
-        red<='0'; green<='1'; blue<='0';
+        -- Background from ROM
+        red<=bg_q(2); green<=bg_q(1); blue<=bg_q(0);
 
         -- Field lines (white)
         IF (x>=318 AND x<=322) OR (y>=6 AND y<=8) OR (y>=472 AND y<=474) OR (x>=6 AND x<=8) OR (x>=632 AND x<=634) THEN
